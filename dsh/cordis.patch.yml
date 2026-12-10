@@ -1,0 +1,53 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      local-qwen:
+        displayName: Local Qwen4
+        apiKeyEnv: QWEN_DSH_LOCAL_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8094/v1
+        compat:
+          supportsDeveloperRole: false
+          maxTokensField: max_tokens
+        models:
+          - id: qwen4-35b-a3b
+            contextWindow: 8192
+            maxTokens: 1536
+- id: agent-default-model
+  config:
+    provider: local-qwen
+    model: qwen4-35b-a3b
+- id: session-log-deepseek
+  config:
+    enabled: false
+- id: session-title-llm
+  disabled: true
+
+# Keep file tools and Bash within the local model's context budget.
+- id: tool-working-directory
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: plan-mode
+  disabled: true
+- id: tool-agent-team
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: tool-fs
+  config:
+    readImage: false

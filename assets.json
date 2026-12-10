@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "runtime": {
     "build": "12977",
     "directory": "llama-b12977",
@@ -7,6 +7,17 @@
     "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz",
     "size": 17066377,
     "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9"
+  },
+  "dsh": {
+    "version": "0.2.2-rc.5",
+    "node": {
+      "version": "v24.24.0",
+      "directory": "node-v24.24.0-darwin-arm64",
+      "file": "node-v24.24.0-darwin-arm64.tar.xz",
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.xz",
+      "size": 27558640,
+      "sha256": "b44dda7ea8b483f634fc68905757ce3f75f20a52467d748a12dfc364eb605960"
+    }
   },
   "model": {
     "directory": "Qwen4-35B-A3B",

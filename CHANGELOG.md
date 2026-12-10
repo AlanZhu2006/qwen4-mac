@@ -1,5 +1,11 @@
 # 发布记录
 
+## v0.1.1
+
+- 增加可选 `qwen-dsh` 终端入口。用 `python3 install.py --with-dsh` 安装。
+- 固定 DSH `0.2.2-rc.5`、Node.js `24.24.0` 和 npm 依赖，复用已安装的本地 Qwen 模型。
+- 为 8,192 token 上下文配置文件读写、搜索和 Bash，支持通过会话 ID 恢复任务。
+
 ## v0.1.0
 
 - 固定 Qwen4-35B-A3B 的 `UD-IQ2_XXS` 权重版本和 llama.cpp `b12977`，支持下载续传及 SHA-256 校验。

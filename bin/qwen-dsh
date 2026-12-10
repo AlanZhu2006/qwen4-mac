@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+qwen_local=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+runtime_dir="$qwen_local/opt/qwen-dsh"
+node="$runtime_dir/node/bin/node"
+cli="$runtime_dir/app/node_modules/@deepseek-ai/dsh/lib/bin.js"
+if [ ! -x "$node" ] || [ ! -f "$cli" ]; then
+    printf '%s\n' '请在 Qwen4 Mac 安装包目录运行 python3 install.py --with-dsh。' >&2
+    exit 1
+fi
+
+export PATH="$runtime_dir/node/bin:$PATH"
+export DSH_HOME="$qwen_local/state/qwen-dsh"
+export DSH_TELEMETRY_MODE=DISABLED
+export QWEN_DSH_LOCAL_KEY=local-qwen
+export NO_PROXY="${NO_PROXY:+$NO_PROXY,}127.0.0.1"
+export no_proxy="${no_proxy:+$no_proxy,}127.0.0.1"
+
+if [ "$#" -eq 0 ]; then
+    set -- --help
+fi
+case "$1" in
+    -h|--help) ;;
+    *)
+        "$qwen_local/bin/qwen" --ensure-server
+        attempts=0
+        until /usr/bin/curl --fail --silent --noproxy 127.0.0.1 --max-time 2 \
+            --output /dev/null http://127.0.0.1:8094/health; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 60 ]; then
+                printf '%s\n' '等待本机 Qwen 服务启动超时。' >&2
+                exit 1
+            fi
+            /bin/sleep 1
+        done
+        ;;
+esac
+
+exec "$node" "$cli" --profile headless --patch "$runtime_dir/cordis.patch.yml" \
+    --permission-mode workspace-write --approval-policy never "$@"

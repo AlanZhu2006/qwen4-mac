@@ -14,6 +14,20 @@ WORK = runpy.run_path(str(ROOT / "bin/qwen-work"))
 
 
 class InstallerTest(unittest.TestCase):
+    def test_dsh_version_and_registry_dependencies_are_locked(self):
+        manifest = json.loads((ROOT / "assets.json").read_text(encoding="utf-8"))
+        package = json.loads((ROOT / "dsh/package.json").read_text(encoding="utf-8"))
+        lock = json.loads((ROOT / "dsh/package-lock.json").read_text(encoding="utf-8"))["packages"]
+        version = manifest["dsh"]["version"]
+        self.assertEqual(package["dependencies"], {"@deepseek-ai/dsh": version})
+        self.assertEqual(lock[""]["dependencies"], package["dependencies"])
+        self.assertEqual(lock["node_modules/@deepseek-ai/dsh"]["version"], version)
+        for name, dependency in lock.items():
+            if name:
+                with self.subTest(package=name):
+                    self.assertTrue(dependency["resolved"].startswith("https://registry.npmjs.org/"))
+                    self.assertTrue(dependency["integrity"].startswith(("sha256-", "sha384-", "sha512-")))
+
     def test_verified_partial_is_published_and_reused(self):
         data = b"test release asset"
         asset = {"file": "fixture", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
