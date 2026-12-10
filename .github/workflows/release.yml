@@ -2,8 +2,13 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/release.yml
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,15 +28,30 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test and package
-        run: |
-          python3 -m unittest discover -s tests -v
-          python3 build_release.py "$GITHUB_REF_NAME"
-      - name: Publish archive and checksum
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: package
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag=$(python3 -c 'import json; from pathlib import Path; print("v" + json.loads(Path("assets.json").read_text())["version"])')
+            if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+              echo "The tag $tag does not exist yet."
+              exit 0
+            fi
+          fi
+          git checkout --detach "refs/tags/$tag"
+          python3 -m unittest discover -s tests -v
+          python3 build_release.py "$tag"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Publish archive and checksum
+        if: steps.package.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.package.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
           archive="dist/qwen4-mac-${tag}-macos-arm64.tar.gz"
           if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" = "false" ]; then
