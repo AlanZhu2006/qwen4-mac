@@ -19,7 +19,7 @@ class InstallerTest(unittest.TestCase):
         manifest = json.loads((ROOT / "assets.json").read_text(encoding="utf-8"))
         assets = {
             key: {item["file"]: item["size"] for item in manifest[key]["files"]}
-            for key in ("model", "atomic", "image")
+            for key in ("model", "atomic", "cyber", "image")
         }
         menu = {
             mode: {path.name: size for path, size in files.items()}
@@ -31,7 +31,14 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(menu["atomic-lora"], {**assets["model"], **{
             name: size for name, size in assets["atomic"].items() if name.endswith("-LoRA.gguf")
         }})
+        self.assertEqual(menu["cyber-lora"], {**assets["model"], **assets["cyber"]})
         self.assertEqual(menu["image"], assets["image"])
+
+    def test_lora_modes_point_at_their_required_adapter(self):
+        for mode, adapter in MENU["LORA_PATHS"].items():
+            with self.subTest(mode=mode):
+                self.assertIn(adapter, MENU["REQUIRED"][mode])
+                self.assertIn(adapter.name, (ROOT / "bin" / f"start-{mode}.command").read_text(encoding="utf-8"))
 
     def test_dsh_version_and_registry_dependencies_are_locked(self):
         manifest = json.loads((ROOT / "assets.json").read_text(encoding="utf-8"))

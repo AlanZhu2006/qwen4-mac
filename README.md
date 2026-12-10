@@ -1,6 +1,6 @@
 # Qwen4 Mac
 
-在 Apple Silicon Mac 上本地运行 Qwen。一个终端菜单切换 Qwen4-35B-A3B 文字模型，也可以启动 Qwen Image 2.1 出图。配有终端聊天、项目助手和可选的 DeepSeek Harness。
+在 Apple Silicon Mac 上本地运行 Qwen。一个终端菜单切换 Qwen4-35B-A3B 文字模型（原版、AtomicChat、Cyber 安全研究 LoRA），也可以启动 Qwen Image 2.1 出图。配有终端聊天、项目助手和可选的 DeepSeek Harness。
 
 ## 开始使用
 
@@ -13,16 +13,17 @@ python3 install.py
 默认安装原版 Qwen4-35B-A3B 的 Unsloth GGUF、llama.cpp 和三个终端入口。首次约下载 23.4 GB 权重和 17 MB 运行器。想安装所有已支持的模型和 DSH，可以在同一安装命令上加入选项。
 
 ```bash
-python3 install.py --with-atomic --with-image --with-dsh
+python3 install.py --with-atomic --with-cyber --with-image --with-dsh
 ```
 
 | 选项 | 安装内容 | 额外空间 |
 | --- | --- | --- |
 | `--with-atomic` | 完整 AtomicChat 两片 `AD-IQ2_XXS`，以及可叠加在原版上的 LoRA | 约 23.25 GB 权重 |
+| `--with-cyber` | Qwen4-35B-A3B-Cyber 的 GGUF LoRA，叠加在原版 Unsloth 上 | 约 74 MB |
 | `--with-image` | ChatR 图像模型、Qwen3-VL 文本编码器、VAE 和 stable-diffusion.cpp | 约 10.18 GB 权重，另加图像运行器 |
 | `--with-dsh` | DeepSeek Harness `0.2.2-rc.5` 和独立的 Node.js `24.24.0` | 安装后约 1.5 GiB |
 
-装齐文字和图像模型的权重约需 56.8 GB，另需运行器、下载余量和 macOS 的交换空间。安装会复用已经通过校验的文件。下载中断后重跑同一条命令可以续传。
+装齐文字和图像模型的权重约需 56.9 GB，另需运行器、下载余量和 macOS 的交换空间。安装会复用已经通过校验的文件。下载中断后重跑同一条命令可以续传。
 
 终端找不到命令时，可将下列一行加到 shell 的 PATH 配置中。
 
@@ -39,6 +40,7 @@ export PATH="$HOME/.local/bin:$PATH"
 | Qwen4-35B-A3B 原版 Unsloth | `UD-IQ2_XXS`，两个 GGUF 分片 | [Qwen 官方模型](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [Unsloth GGUF 固定版本](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/9bf175881f7277a5721b020e78d42b0983b07cb1/UD-IQ2_XXS) |
 | AtomicChat 完整 GGUF | `AD-IQ2_XXS`，两个 GGUF 分片 | [AtomicChat 模型卡](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF) · [固定版本的分片](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/tree/220263cd4e7087d6f95292b1facd6445b2326a07) |
 | AtomicChat LoRA | 107 MB，叠加到原版 Unsloth GGUF，强度 `1.8` | [AtomicChat LoRA 文件](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/blob/220263cd4e7087d6f95292b1facd6445b2326a07/Qwen4-35B-A3B-Uncensored-LoRA.gguf) |
+| Cyber LoRA 安全研究 | 74 MB rank-2 LoRA，叠加到原版 Unsloth GGUF，强度 `1.0` | [Cyber 模型卡](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) · [固定版本的 LoRA](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF/blob/2b9e266427e6e943846bba553aa946934b2b934e/Qwen4-35B-A3B-Cyber-LoRA.gguf) |
 | Qwen Image 2.1 ChatR | Transformer `Q4_K_M`、Qwen3-VL-8B 文本编码器 `Q4_K_M`、BF16 VAE | [ChatR 图像模型](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized) · [Qwen 文本编码器](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/tree/f982a07559d4a2f6c8744d840bf6fccab30eea96) · [Comfy-Org VAE](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/tree/aacf31a6d48e707f352ecba714cee0680da3479b/vae) |
 
 ## 在终端切换模型
@@ -55,9 +57,19 @@ qwen-model
 | `qwen-model unsloth` | 切到原版 Unsloth GGUF |
 | `qwen-model atomic` | 切到完整 AtomicChat GGUF |
 | `qwen-model atomic-lora` | 切到原版权重叠加 AtomicChat LoRA 的模式 |
+| `qwen-model cyber-lora` | 切到原版权重叠加 Cyber LoRA 的安全研究模式 |
 | `qwen-model image -p "一颗红苹果的水彩插画"` | 生成一张 512×512 的图片 |
 
-文字模式共用一个 llama.cpp 服务，一次加载一套权重。Qwen Image 是单次生成任务，生成前会停掉空闲的文字服务，让出统一内存。出图后可用 `qwen-model` 重新选择文字模型。
+文字模式共用一个 llama.cpp 服务，一次加载一套权重。Qwen Image 是单次生成任务，生成前会停掉空闲的文字服务，让出统一内存。出图后可用 `qwen-model` 重新选择文字模型。两种 LoRA 模式共用原版权重，切换后会核对服务实际加载的适配器。
+
+### Cyber LoRA 安全研究模式
+
+[Qwen4-35B-A3B-Cyber](https://huggingface.co/sergiogmn/Qwen4-35B-A3B-Cyber-GGUF) 面向授权的安全评估、漏洞分析、检测工程和威胁情报，对攻防类问题的拒答率被刻意降低。请只在授权范围内使用，不要直接开放给不受信任的用户。
+
+- 只安装 74 MB 的 GGUF LoRA，以强度 `1.0` 叠加在原版 Unsloth `UD-IQ2_XXS` 上，不占用额外的权重空间。上游最小的完整 GGUF（`GSQ-RCO-IQ3_XXS`）为 37.3 GB，超出 18 GB 统一内存机型的实用范围。
+- 上游的 LoRA 成绩是在 `Q4_K_M` 底座上测得的。叠加在 `UD-IQ2_XXS` 上可以正常工作，效果会略低一些。
+- 开启思考模式时拒答最少。它在难题上会想得更久，受 8,192 token 上下文限制，长回答可能被截断。
+- 在 M3 Pro、18 GB 统一内存上实测生成速度约 35 token/s。
 
 ## 聊天和项目操作
 
@@ -92,7 +104,7 @@ shasum -a 256 -c qwen4-mac-v0.2.0-macos-arm64.tar.gz.sha256
 安装后用 `--check` 验证现有权重和终端入口。校验选装组件时，附上对应的安装选项。
 
 ```bash
-python3 install.py --check --with-atomic --with-image --with-dsh
+python3 install.py --check --with-atomic --with-cyber --with-image --with-dsh
 ```
 
 | 文件 | 位置 |

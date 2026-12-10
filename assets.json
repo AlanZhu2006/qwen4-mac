@@ -41,6 +41,18 @@
       }
     ]
   },
+  "cyber": {
+    "directory": "Qwen4-35B-A3B-Cyber",
+    "repo": "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF",
+    "revision": "2b9e266427e6e943846bba553aa946934b2b934e",
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-Cyber-LoRA.gguf",
+        "size": 74388064,
+        "sha256": "db31a6e7ae257a6ccc723ed8599ffc2ce14f911f6a0a871afd9277d6d7892533"
+      }
+    ]
+  },
   "image": {
     "directory": "Qwen-Image-2.1-ChatR",
     "runtime": {

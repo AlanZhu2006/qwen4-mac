@@ -235,7 +235,8 @@ def model_assets(model):
         yield {**asset, "url": f"{base_url}/{asset['file']}"}
 
 
-def apply_install(home, manifest, *, check, with_dsh=False, with_atomic=False, with_image=False):
+def apply_install(home, manifest, *, check, with_dsh=False, with_atomic=False, with_image=False,
+                  with_cyber=False):
     runtime = manifest["runtime"]
     model = manifest["model"]
     runtime_dir = home / ".local/opt" / runtime["directory"]
@@ -255,6 +256,11 @@ def apply_install(home, manifest, *, check, with_dsh=False, with_atomic=False, w
             (SOURCE / "bin/start-atomic.command", atomic_dir / "start-full.command"),
             (SOURCE / "bin/start-atomic-lora.command", atomic_dir / "start-lora.command"),
         ])
+    if with_cyber:
+        cyber = manifest["cyber"]
+        cyber_dir = home / "Models" / cyber["directory"]
+        downloads.append((cyber_dir, model_assets(cyber)))
+        entries.append((SOURCE / "bin/start-cyber-lora.command", cyber_dir / "start-lora.command"))
     if with_image:
         image = manifest["image"]
         image_dir = home / "Models" / image["directory"]
@@ -307,6 +313,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="只校验当前安装")
     parser.add_argument("--with-dsh", action="store_true", help="安装或校验可选的 DeepSeek Harness 终端入口")
     parser.add_argument("--with-atomic", action="store_true", help="安装或校验完整 AtomicChat GGUF 和 LoRA")
+    parser.add_argument("--with-cyber", action="store_true", help="安装或校验 Qwen4-35B-A3B-Cyber LoRA")
     parser.add_argument("--with-image", action="store_true", help="安装或校验 Qwen Image 2.1 及其三个模型组件")
     args = parser.parse_args()
     if sys.version_info < (3, 9):
@@ -316,7 +323,8 @@ def main():
     manifest = json.loads((SOURCE / "assets.json").read_text(encoding="utf-8"))
     try:
         apply_install(Path.home(), manifest, check=args.check, with_dsh=args.with_dsh,
-                      with_atomic=args.with_atomic, with_image=args.with_image)
+                      with_atomic=args.with_atomic, with_image=args.with_image,
+                      with_cyber=args.with_cyber)
     except KeyboardInterrupt:
         print("\n安装已暂停。再次运行可继续下载。", file=sys.stderr)
         raise SystemExit(130)

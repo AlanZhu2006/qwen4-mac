@@ -1,5 +1,10 @@
 # 发布记录
 
+## 未发布
+
+- 新增 `--with-cyber` 和 `qwen-model cyber-lora`。安装固定版本的 Qwen4-35B-A3B-Cyber 74 MB LoRA，以强度 `1.0` 叠加到原版 Unsloth GGUF。
+- 切换 LoRA 模式时会核对服务实际加载的适配器。
+
 ## v0.2.0
 
 - 新增交互式 `qwen-model` 菜单，支持切换原版 Unsloth、完整 AtomicChat、AtomicChat LoRA 和图像模式。

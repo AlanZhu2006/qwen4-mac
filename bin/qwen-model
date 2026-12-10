@@ -17,6 +17,7 @@ from urllib.request import ProxyHandler, build_opener
 MODELS = Path.home() / "Models"
 UNSLOTH = MODELS / "Qwen4-35B-A3B"
 ATOMIC = MODELS / "Qwen4-35B-A3B-AtomicChat"
+CYBER = MODELS / "Qwen4-35B-A3B-Cyber"
 IMAGE = MODELS / "Qwen-Image-2.1-ChatR"
 UNSLOTH_MODEL = UNSLOTH / "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
 ATOMIC_MODEL = ATOMIC / "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf"
@@ -24,6 +25,7 @@ LAUNCHERS = {
     "unsloth": UNSLOTH / "start.command",
     "atomic": ATOMIC / "start-full.command",
     "atomic-lora": ATOMIC / "start-lora.command",
+    "cyber-lora": CYBER / "start-lora.command",
     "image": IMAGE / "generate.command",
 }
 UNSLOTH_SHARDS = {
@@ -43,13 +45,22 @@ REQUIRED = {
     "unsloth": UNSLOTH_SHARDS,
     "atomic": ATOMIC_SHARDS,
     "atomic-lora": {**UNSLOTH_SHARDS, ATOMIC / "Qwen4-35B-A3B-Uncensored-LoRA.gguf": 107287392},
+    "cyber-lora": {**UNSLOTH_SHARDS, CYBER / "Qwen4-35B-A3B-Cyber-LoRA.gguf": 74388064},
     "image": IMAGE_WEIGHTS,
 }
-MODEL_PATHS = {"unsloth": UNSLOTH_MODEL, "atomic": ATOMIC_MODEL, "atomic-lora": UNSLOTH_MODEL}
+MODEL_PATHS = {
+    "unsloth": UNSLOTH_MODEL, "atomic": ATOMIC_MODEL,
+    "atomic-lora": UNSLOTH_MODEL, "cyber-lora": UNSLOTH_MODEL,
+}
+LORA_PATHS = {
+    "atomic-lora": ATOMIC / "Qwen4-35B-A3B-Uncensored-LoRA.gguf",
+    "cyber-lora": CYBER / "Qwen4-35B-A3B-Cyber-LoRA.gguf",
+}
 TITLES = {
     "unsloth": "Qwen4-35B-A3B 原版 Unsloth",
     "atomic": "AtomicChat 完整 GGUF",
     "atomic-lora": "AtomicChat LoRA",
+    "cyber-lora": "Cyber LoRA 安全研究",
     "image": "Qwen Image 2.1 ChatR",
 }
 STATE = Path.home() / ".local/state/qwen4-35b"
@@ -90,6 +101,10 @@ def properties(expected=None):
         raise RuntimeError("8094 端口正在由其他模型服务使用。")
     if expected and model_file != MODEL_PATHS[expected]:
         raise RuntimeError(f"运行中的模型文件与 {expected} 配置不符。")
+    if expected and not info.get("is_sleeping"):
+        loaded = {Path(item.get("path", "")) for item in request("/lora-adapters")}
+        if loaded != ({LORA_PATHS[expected]} if expected in LORA_PATHS else set()):
+            raise RuntimeError(f"运行中的 LoRA 与 {expected} 配置不符。")
     return info
 
 
