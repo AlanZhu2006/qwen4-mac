@@ -1,100 +1,116 @@
 # Qwen4 Mac
 
-在 Apple Silicon Mac 上部署 Qwen4-35B-A3B，提供浏览器聊天、终端聊天和能完成项目操作的终端助手。
+在 Apple Silicon Mac 上本地运行 Qwen。一个终端菜单切换 Qwen4-35B-A3B 文字模型，也可以启动 Qwen Image 2.1 出图。配有终端聊天、项目助手和可选的 DeepSeek Harness。
 
-## 安装
+## 开始使用
 
-准备原生 arm64 的 Python 3.9 或更高版本。运行器要求 macOS 13.3 或更高版本。已在 macOS 15.7.7、M3 Pro 和 18 GB 统一内存上实测。
-
-下载 [Release 安装包](https://github.com/AlanZhu2006/qwen4-mac/releases)并解压，或者克隆仓库。在解压后的目录运行下面的命令。
+准备原生 arm64 的 Python 3.9 或更高版本。从 GitHub Release 下载 `macos-arm64.tar.gz` 安装包，解压后进入该目录。也可以克隆仓库后从仓库目录安装。文字运行器要求 macOS 13.3 或更高版本。文字与图像均已在 macOS 15.7.7、M3 Pro、18 GB 统一内存上实测。[当前发布包](https://github.com/AlanZhu2006/qwen4-mac/releases/latest)
 
 ```bash
 python3 install.py
 ```
 
-首次安装下载约 23.4 GB 的模型权重和约 17 MB 的运行器，并逐份校验 SHA-256。中断后再次运行同一命令可续传。已有的正确权重和运行器会直接复用。安装器支持 `python3 install.py --check` 校验现有安装。
+默认安装原版 Qwen4-35B-A3B 的 Unsloth GGUF、llama.cpp 和三个终端入口。首次约下载 23.4 GB 权重和 17 MB 运行器。想安装所有已支持的模型和 DSH，可以在同一安装命令上加入选项。
 
-如果终端还找不到 `qwen`，把下面这行加到 shell 的 PATH 配置中，或在当前终端运行一次。
+```bash
+python3 install.py --with-atomic --with-image --with-dsh
+```
+
+| 选项 | 安装内容 | 额外空间 |
+| --- | --- | --- |
+| `--with-atomic` | 完整 AtomicChat 两片 `AD-IQ2_XXS`，以及可叠加在原版上的 LoRA | 约 23.25 GB 权重 |
+| `--with-image` | ChatR 图像模型、Qwen3-VL 文本编码器、VAE 和 stable-diffusion.cpp | 约 10.18 GB 权重，另加图像运行器 |
+| `--with-dsh` | DeepSeek Harness `0.2.2-rc.5` 和独立的 Node.js `24.24.0` | 安装后约 1.5 GiB |
+
+装齐文字和图像模型的权重约需 56.8 GB，另需运行器、下载余量和 macOS 的交换空间。安装会复用已经通过校验的文件。下载中断后重跑同一条命令可以续传。
+
+终端找不到命令时，可将下列一行加到 shell 的 PATH 配置中。
 
 ```bash
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-## 使用
+## 模型来源
+
+文件版本和 SHA-256 固定在安装清单中。各模型遵循其上游仓库的许可。[安装清单](assets.json)
+
+| 菜单项 | 版本 | Hugging Face 来源 |
+| --- | --- | --- |
+| Qwen4-35B-A3B 原版 Unsloth | `UD-IQ2_XXS`，两个 GGUF 分片 | [Qwen 官方模型](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [Unsloth GGUF 固定版本](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/9bf175881f7277a5721b020e78d42b0983b07cb1/UD-IQ2_XXS) |
+| AtomicChat 完整 GGUF | `AD-IQ2_XXS`，两个 GGUF 分片 | [AtomicChat 模型卡](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF) · [固定版本的分片](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/tree/220263cd4e7087d6f95292b1facd6445b2326a07) |
+| AtomicChat LoRA | 107 MB，叠加到原版 Unsloth GGUF，强度 `1.8` | [AtomicChat LoRA 文件](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/blob/220263cd4e7087d6f95292b1facd6445b2326a07/Qwen4-35B-A3B-Uncensored-LoRA.gguf) |
+| Qwen Image 2.1 ChatR | Transformer `Q4_K_M`、Qwen3-VL-8B 文本编码器 `Q4_K_M`、BF16 VAE | [ChatR 图像模型](https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized) · [Qwen 文本编码器](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/tree/f982a07559d4a2f6c8744d840bf6fccab30eea96) · [Comfy-Org VAE](https://huggingface.co/Comfy-Org/Qwen-Image-2.1/tree/aacf31a6d48e707f352ecba714cee0680da3479b/vae) |
+
+## 在终端切换模型
+
+```bash
+qwen-model
+```
+
+菜单会显示本机已安装的模型。选择文字模型会启动或切换本机服务。选择图像模型后输入提示词，生成的 PNG 会保存到 `~/Pictures/Qwen-Image-2.1/`。
+
+| 直接命令 | 用途 |
+| --- | --- |
+| `qwen-model status` | 查看当前文字模型 |
+| `qwen-model unsloth` | 切到原版 Unsloth GGUF |
+| `qwen-model atomic` | 切到完整 AtomicChat GGUF |
+| `qwen-model atomic-lora` | 切到原版权重叠加 AtomicChat LoRA 的模式 |
+| `qwen-model image -p "一颗红苹果的水彩插画"` | 生成一张 512×512 的图片 |
+
+文字模式共用一个 llama.cpp 服务，一次加载一套权重。Qwen Image 是单次生成任务，生成前会停掉空闲的文字服务，让出统一内存。出图后可用 `qwen-model` 重新选择文字模型。
+
+## 聊天和项目操作
 
 | 命令 | 用途 |
 | --- | --- |
-| `qwen` | 在终端与本机 Qwen4 聊天。用 `/read 文件路径` 手动加入文件。 |
-| `qwen-work` | 在当前目录列出、读取、搜索、创建和定点编辑文本文件，也可查询 macOS 实时内存。 |
-| `qwen-work "/路径/项目"` | 指定工作目录。 |
-| `qwen-work --full-access` | 以当前 macOS 账号执行终端命令，可访问该账号有权限使用的文件和网络。 |
-| `qwen-work -p "帮我找出程序入口"` | 执行一次项目任务后退出。 |
+| `qwen` | 终端聊天。用 `/read 文件路径` 加入文件，用 `/exit` 退出 |
+| `qwen-work` | 以当前目录为项目，读文件、搜索、创建和定点编辑文本，也能查 macOS 实时内存 |
+| `qwen-work "/路径/项目"` | 显式指定项目目录 |
+| `qwen-work -p "帮我找出程序入口"` | 处理一次任务并退出 |
+| `qwen-work --full-access` | 以当前 macOS 账号的权限执行 Shell 命令 |
+| `qwen-dsh "找出程序入口"` | 用可选的 DSH 在当前项目运行一次任务 |
 
-首次运行会启动本机推理服务。浏览器入口是 [本机聊天](http://127.0.0.1:8094/)。OpenAI 兼容 API 的 Base URL 是 `http://127.0.0.1:8094/v1`，模型名是 `qwen4-35b-a3b`。
+文字服务监听 `127.0.0.1:8094`，可在浏览器打开，也提供 Base URL 为 `http://127.0.0.1:8094/v1` 的 OpenAI 兼容接口。API 模型名为 `qwen4-35b-a3b`，实际权重以 `qwen-model status` 为准。上下文为 8,192 token，`qwen-work` 单次回复最多 1,536 token。闲置 5 分钟后会卸载模型，下一次请求按需加载。[本机浏览器聊天](http://127.0.0.1:8094/)
 
-在终端输入 `/exit` 结束对话。服务空闲 5 分钟会卸载模型，收到新请求时再加载。手动停止服务可以运行 `launchctl remove local.qwen4-35b-a3b`，再次打开终端入口会按需启动。
+`qwen-work` 的项目文件工具限定在选定目录内。重复调用或达到工具轮次上限时，它会整理已有结果，供当前会话继续追问。
 
-全权限模式适合确实需要运行终端命令时使用。项目模式的文件工具限定在选定目录，对路径越界和符号链接有检查。助手会在工具调用重复或用完轮次时整理已有证据，并把结果保留在当前会话中供追问。
-
-## 可选 DSH 入口
-
-在 macOS 13.5 或更高版本上，可在安装包目录运行下面的命令。已有的 Qwen 运行器和权重会直接复用。安装器会校验 Node.js 包并按锁文件安装 DSH，额外占用约 1.5 GiB。[Node.js 平台要求](https://github.com/nodejs/node/blob/v24.24.0/BUILDING.md#platform-list)
+DSH 使用 `workspace-write` 模式。固定的配置保留文件读写、搜索和 Bash，并关闭会话日志上传与遥测。用 `--json` 取得 `sessionId` 后，可以在同一个项目目录恢复会话。[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
 
 ```bash
-python3 install.py --with-dsh
+qwen-dsh --json "读一下 README，说明如何运行测试"
+qwen-dsh --session-id 'session-替换为上一步的完整ID' "接着检查测试配置"
 ```
 
-进入要操作的项目目录，从终端发起一次任务。`qwen-dsh` 会按需启动本机服务，默认使用 DSH 的 `workspace-write` 权限模式。
+## 校验和排查
+
+发布包附带 `.sha256` 文件。在文件所在目录先验证压缩包，再解压。
 
 ```bash
-qwen-dsh "读一下 README，概括这个项目"
+shasum -a 256 -c qwen4-mac-v0.2.0-macos-arm64.tar.gz.sha256
 ```
 
-要在退出终端后继续同一个会话，第一次运行时加 `--json`，记下输出中的 `sessionId`。然后在同一个项目目录恢复会话。
+安装后用 `--check` 验证现有权重和终端入口。校验选装组件时，附上对应的安装选项。
 
 ```bash
-qwen-dsh --json "找出这个项目的入口文件"
-qwen-dsh --session-id 'session-替换为上一步的完整ID' "接着解释入口的执行流程"
+python3 install.py --check --with-atomic --with-image --with-dsh
 ```
 
-DSH `0.2.2-rc.5` 和 Node.js `24.24.0` 独立安装，使用同一个本地 Qwen 服务。配置保留文件读写、搜索和 Bash，适配 8,192 token 上下文。会话保存在本机，关闭 DSH 会话日志上传和遥测。安装可通过 `python3 install.py --check --with-dsh` 校验。[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-
-在 M3 Pro 的一次 Python 修复测试中，两种入口使用同一个模型，都修复了边界条件并通过三项测试。`qwen-work` 用约 22 秒完整报告结果，DSH 用约 58 秒修复并验证，最终报告触及输出上限。测试沿用各自的设置，DSH 保留默认思考，`qwen-work` 关闭思考。日常短任务可以用 `qwen-work`，需要退出终端后恢复会话时可以用 `qwen-dsh`。
-
-## 固定版本
-
-| 项目 | 值 |
+| 文件 | 位置 |
 | --- | --- |
-| 模型 | Qwen4-35B-A3B |
-| 权重 | Unsloth `UD-IQ2_XXS`，两个 GGUF 分片 |
-| 运行器 | llama.cpp `b12977`，Apple Silicon 构建 |
-| 上下文 | 8,192 token |
-| 项目助手单次回复 | 最多 1,536 token，实际额度取决于剩余上下文 |
-| 监听地址 | `127.0.0.1:8094` |
-
-运行器使用 Metal，并按需从 SSD 读取 n-gram 权重表。上游版本、模型提交和文件哈希记录在 [assets.json](assets.json)。Release 安装包交付脚本和校验清单，安装器从上游获取权重及运行器。[Qwen 模型卡](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [Unsloth 权重](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ2_XXS) · [llama.cpp 构建](https://github.com/ggml-org/llama.cpp/releases/tag/b12977)
-
-## 文件位置与排查
-
-| 内容 | 路径 |
-| --- | --- |
-| 终端入口 | `~/.local/bin/qwen` 和 `~/.local/bin/qwen-work` |
-| 模型和 Finder 启动脚本 | `~/Models/Qwen4-35B-A3B/` |
-| 运行器 | `~/.local/opt/llama-b12977/` |
-| 服务日志 | `~/.local/state/qwen4-35b/service.err.log` |
-| DSH 入口和运行器 | `~/.local/bin/qwen-dsh` 和 `~/.local/opt/qwen-dsh/` |
+| 终端命令 | `~/.local/bin/` |
+| 模型与启动脚本 | `~/Models/` |
+| 运行器 | `~/.local/opt/` |
+| 文字服务日志 | `~/.local/state/qwen4-35b/service.err.log` |
 | DSH 会话 | `~/.local/state/qwen-dsh/` |
+| 图像输出 | `~/Pictures/Qwen-Image-2.1/` |
 
-- 若安装器报告同名入口文件内容不同，请先检查并保留旧文件，再处理该路径。
-- 下载因实际空闲空间不足暂停时，腾出空间后运行同一安装命令。已写入的分片可以续传。
-- 查询内存时，进程 RSS 只反映 CPU 进程的常驻页。判断 Apple Silicon 的统一内存压力还要看系统的锁定内存和 Swap。
+图像模式需要 Transformer、文本编码器和 VAE 三个文件。模型下载因磁盘空间不足而暂停时，腾出空间再运行原命令即可续传。安装器遇到内容不同的同名终端入口会报告路径，便于保留已有脚本后再安装。
 
-## 测试
+## 构建发布包
 
 ```bash
 python3 -m unittest discover -s tests -v
+python3 build_release.py v0.2.0
 ```
 
-离线测试覆盖安装校验、DSH 依赖锁定、项目文件边界、重复工具调用收尾和跨轮证据复用。本机另行验证了中文对话、实时内存查询、项目读写、全权限终端命令，以及超过 4,096 token 的输入。DSH 验证了安装后启动、文件读写、运行 Shell 命令和退出后恢复会话。
-
-推送与 `assets.json` 版本一致的标签会触发打包和发布。也可以从已存在的 Git 标签运行 `python3 build_release.py`，将压缩包和 SHA-256 文件写入 `dist/`。
+Git 标签的版本与安装清单一致时，GitHub Actions 会测试、打包和发布。发布包提供安装器、终端入口、固定版本清单和校验文件。权重从 Hugging Face 按需获取。[发布工作流](.github/workflows/release.yml) · [llama.cpp b12977](https://github.com/ggml-org/llama.cpp/releases/tag/b12977) · [stable-diffusion.cpp 固定构建](https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-1221-9e2415c)

@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Choose a locally installed Qwen text or image model."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, build_opener
+
+
+MODELS = Path.home() / "Models"
+UNSLOTH = MODELS / "Qwen4-35B-A3B"
+ATOMIC = MODELS / "Qwen4-35B-A3B-AtomicChat"
+IMAGE = MODELS / "Qwen-Image-2.1-ChatR"
+UNSLOTH_MODEL = UNSLOTH / "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf"
+ATOMIC_MODEL = ATOMIC / "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00001-of-00002.gguf"
+LAUNCHERS = {
+    "unsloth": UNSLOTH / "start.command",
+    "atomic": ATOMIC / "start-full.command",
+    "atomic-lora": ATOMIC / "start-lora.command",
+    "image": IMAGE / "generate.command",
+}
+UNSLOTH_SHARDS = {
+    UNSLOTH_MODEL: 11876524128,
+    UNSLOTH / "Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf": 11520258240,
+}
+ATOMIC_SHARDS = {
+    ATOMIC_MODEL: 11619170592,
+    ATOMIC / "Qwen4-35B-A3B-Uncensored-AD-IQ2_XXS-00002-of-00002.gguf": 11520258240,
+}
+IMAGE_WEIGHTS = {
+    IMAGE / "qwen-image-2.1-step90000-Q4_K_M.gguf": 4474346272,
+    IMAGE / "Qwen3VL-8B-Instruct-Q4_K_M.gguf": 5027784800,
+    IMAGE / "qwen_image_2.1_vae_bf16.safetensors": 675509688,
+}
+REQUIRED = {
+    "unsloth": UNSLOTH_SHARDS,
+    "atomic": ATOMIC_SHARDS,
+    "atomic-lora": {**UNSLOTH_SHARDS, ATOMIC / "Qwen4-35B-A3B-Uncensored-LoRA.gguf": 107287392},
+    "image": IMAGE_WEIGHTS,
+}
+MODEL_PATHS = {"unsloth": UNSLOTH_MODEL, "atomic": ATOMIC_MODEL, "atomic-lora": UNSLOTH_MODEL}
+TITLES = {
+    "unsloth": "Qwen4-35B-A3B 原版 Unsloth",
+    "atomic": "AtomicChat 完整 GGUF",
+    "atomic-lora": "AtomicChat LoRA",
+    "image": "Qwen Image 2.1 ChatR",
+}
+STATE = Path.home() / ".local/state/qwen4-35b"
+LABEL = "local.qwen4-35b-a3b"
+SERVER = "http://127.0.0.1:8094"
+LOCAL_HTTP = build_opener(ProxyHandler({}))
+
+
+def registered_mode():
+    result = subprocess.run(["/bin/launchctl", "list", LABEL], capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        return None
+    program = re.search(r'"Program"\s*=\s*"([^"]+)"', result.stdout)
+    for name in MODEL_PATHS:
+        if program and Path(program[1]) == LAUNCHERS[name]:
+            return name
+    raise RuntimeError("现在的 Qwen 服务由其他启动程序管理。")
+
+
+def request(path):
+    with LOCAL_HTTP.open(SERVER + path, timeout=5) as response:
+        return json.load(response)
+
+
+def properties(expected=None):
+    try:
+        info = request("/props")
+    except HTTPError as error:
+        if error.code == 503:
+            return None
+        raise
+    except URLError as error:
+        if isinstance(error.reason, ConnectionRefusedError):
+            return None
+        raise
+    model_file = Path(info.get("model_path", ""))
+    if info.get("model_alias") != "qwen4-35b-a3b" or model_file not in MODEL_PATHS.values():
+        raise RuntimeError("8094 端口正在由其他模型服务使用。")
+    if expected and model_file != MODEL_PATHS[expected]:
+        raise RuntimeError(f"运行中的模型文件与 {expected} 配置不符。")
+    return info
+
+
+def wait_ready(mode):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if registered_mode() != mode:
+            raise RuntimeError(f"Qwen 服务已退出。日志在 {STATE / 'service.err.log'}")
+        if properties(expected=mode) is not None:
+            return
+        time.sleep(1)
+    raise RuntimeError(f"等待 Qwen 服务启动超时。日志在 {STATE / 'service.err.log'}")
+
+
+def start(mode):
+    subprocess.run([
+        "/bin/launchctl", "submit", "-l", LABEL,
+        "-o", str(STATE / "service.out.log"), "-e", str(STATE / "service.err.log"),
+        "--", str(LAUNCHERS[mode]),
+    ], check=True, timeout=15)
+
+
+def stop():
+    subprocess.run(["/bin/launchctl", "remove", LABEL], check=True, timeout=10)
+    deadline = time.monotonic() + 20
+    while registered_mode() is not None or properties() is not None:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("等待旧的 Qwen 服务停止超时。")
+        time.sleep(0.2)
+
+
+def missing_files(mode):
+    missing = [path.name for path, size in REQUIRED[mode].items()
+               if not path.is_file() or path.stat().st_size != size]
+    if not os.access(LAUNCHERS[mode], os.X_OK):
+        missing.append("启动程序")
+    return missing
+
+
+def require_ready(mode):
+    missing = missing_files(mode)
+    if missing:
+        raise RuntimeError(f"{TITLES[mode]} 尚未就绪。缺少 {'、'.join(missing)}。")
+
+
+def require_idle(previous):
+    info = properties()
+    if info is not None and previous is None:
+        raise RuntimeError("当前模型服务在 launchctl 之外运行。")
+    if info and not info.get("is_sleeping") and any(slot.get("is_processing") for slot in request("/slots")):
+        raise RuntimeError("Qwen 正在回答，请等当前请求完成后切换。")
+
+
+def switch(mode):
+    previous = registered_mode()
+    if previous == mode:
+        wait_ready(mode)
+        return
+    require_ready(mode)
+    require_idle(previous)
+    try:
+        if previous:
+            stop()
+        start(mode)
+        wait_ready(mode)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        if registered_mode() == mode:
+            stop()
+        if previous and registered_mode() is None:
+            start(previous)
+        raise
+
+
+def choose_mode():
+    current = registered_mode()
+    print(f"当前文字模式 {TITLES.get(current, '未启动')}\n")
+    choices = tuple(LAUNCHERS)
+    for index, mode in enumerate(choices, 1):
+        status = "待安装" if missing_files(mode) else "可用"
+        print(f"  {index}. {TITLES[mode]} [{status}]")
+    print("  0. 退出")
+    while True:
+        answer = input("选择模型 > ").strip()
+        if not answer or answer == "0":
+            return None
+        if answer.isascii() and len(answer) == 1 and answer.isdecimal() and 1 <= int(answer) <= len(choices):
+            return choices[int(answer) - 1]
+        print("请输入菜单里的数字。")
+
+
+def generate(prompt):
+    require_ready("image")
+    if not prompt:
+        prompt = input("图像提示词 > ").strip()
+    if not prompt:
+        return
+    previous = registered_mode()
+    require_idle(previous)
+    if previous:
+        stop()
+    try:
+        subprocess.run([LAUNCHERS["image"], prompt], check=True)
+    except (OSError, subprocess.SubprocessError, KeyboardInterrupt):
+        if previous and registered_mode() is None:
+            start(previous)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="在终端选择这台 Mac 上的 Qwen 模型。")
+    parser.add_argument("mode", choices=("menu", "status", *LAUNCHERS), nargs="?")
+    parser.add_argument("-p", "--prompt", help="图像模式的提示词")
+    args = parser.parse_args()
+    mode = args.mode or ("menu" if sys.stdin.isatty() else "status")
+    if mode == "menu":
+        mode = choose_mode()
+        if mode is None:
+            return
+    if args.prompt and mode != "image":
+        parser.error("--prompt 用于 image 模式。")
+    if mode == "status":
+        print(registered_mode() or "Qwen 服务尚未启动。")
+        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    with (STATE / "model-switch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if mode == "image":
+            generate(args.prompt)
+            return
+        switch(mode)
+    print(f"当前 Qwen 模式为 {mode}。")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print()
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1)

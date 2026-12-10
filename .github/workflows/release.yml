@@ -59,8 +59,17 @@ jobs:
               exit 0
             fi
           else
+            notes="dist/release-notes.md"
+            awk -v heading="## $tag" '
+              $0 == heading { selected = 1; next }
+              selected && /^## / { exit }
+              selected { print }
+            ' CHANGELOG.md > "$notes"
+            if [ ! -s "$notes" ]; then
+              cp CHANGELOG.md "$notes"
+            fi
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "Qwen4 Mac $tag" --notes-file CHANGELOG.md
+              --title "Qwen4 Mac $tag" --notes-file "$notes"
           fi
           gh release upload "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false

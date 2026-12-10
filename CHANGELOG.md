@@ -1,5 +1,12 @@
 # 发布记录
 
+## v0.2.0
+
+- 新增交互式 `qwen-model` 菜单，支持切换原版 Unsloth、完整 AtomicChat、AtomicChat LoRA 和图像模式。
+- 新增 `--with-atomic`。安装固定版本的 `AD-IQ2_XXS` 两片 GGUF 和官方 LoRA。
+- 新增 `--with-image`。安装 ChatR Qwen Image 2.1、文本编码器、VAE 和 Apple Silicon 图像运行器。
+- 重写安装与使用文档，补充 Hugging Face 来源、模型大小、发布校验和局部安装指引。
+
 ## v0.1.1
 
 - 增加可选 `qwen-dsh` 终端入口。用 `python3 install.py --with-dsh` 安装。

@@ -11,9 +11,28 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = runpy.run_path(str(ROOT / "install.py"))
 WORK = runpy.run_path(str(ROOT / "bin/qwen-work"))
+MENU = runpy.run_path(str(ROOT / "bin/qwen-model"))
 
 
 class InstallerTest(unittest.TestCase):
+    def test_model_choices_match_the_download_manifest(self):
+        manifest = json.loads((ROOT / "assets.json").read_text(encoding="utf-8"))
+        assets = {
+            key: {item["file"]: item["size"] for item in manifest[key]["files"]}
+            for key in ("model", "atomic", "image")
+        }
+        menu = {
+            mode: {path.name: size for path, size in files.items()}
+            for mode, files in MENU["REQUIRED"].items()
+        }
+        self.assertEqual(menu["unsloth"], assets["model"])
+        self.assertEqual(menu["atomic"], {name: size for name, size in assets["atomic"].items()
+                                          if "-of-" in name})
+        self.assertEqual(menu["atomic-lora"], {**assets["model"], **{
+            name: size for name, size in assets["atomic"].items() if name.endswith("-LoRA.gguf")
+        }})
+        self.assertEqual(menu["image"], assets["image"])
+
     def test_dsh_version_and_registry_dependencies_are_locked(self):
         manifest = json.loads((ROOT / "assets.json").read_text(encoding="utf-8"))
         package = json.loads((ROOT / "dsh/package.json").read_text(encoding="utf-8"))

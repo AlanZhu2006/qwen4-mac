@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 
 SOURCE = Path(__file__).resolve().parent
@@ -124,6 +125,37 @@ def install_runtime(runtime, destination, state_dir):
     print(f"已验证 llama.cpp b{runtime['build']}", flush=True)
 
 
+def check_image_runtime(destination):
+    cli = destination / "sd-cli"
+    if not os.access(cli, os.X_OK):
+        raise ValueError(f"图像运行器缺失或不可执行。{cli}")
+    result = subprocess.run([cli, "--help"], check=True, capture_output=True, text=True, timeout=15)
+    if "--diffusion-model" not in result.stdout + result.stderr:
+        raise ValueError(f"图像运行器与发布记录不符。{cli}")
+    print(f"已验证图像运行器 {destination.name}", flush=True)
+
+
+def install_image_runtime(runtime, destination, state_dir):
+    if destination.exists():
+        check_image_runtime(destination)
+        return
+    archive = state_dir / "downloads" / runtime["file"]
+    fetch(runtime, archive)
+    with zipfile.ZipFile(archive) as bundle:
+        for name in bundle.namelist():
+            member = Path(name)
+            if member.is_absolute() or ".." in member.parts:
+                raise ValueError(f"图像运行器压缩包含有无效路径。{name}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="qwen-image-runtime-", dir=destination.parent) as staging:
+        candidate = Path(staging) / "runtime"
+        candidate.mkdir()
+        subprocess.run(["/usr/bin/unzip", "-q", archive, "-d", candidate], check=True)
+        check_image_runtime(candidate)
+        candidate.rename(destination)
+    archive.unlink()
+
+
 def check_dsh(dsh, destination):
     if destination.is_symlink():
         raise ValueError(f"DSH 安装目录不能是符号链接。{destination}")
@@ -196,12 +228,14 @@ def install_entry(source, destination):
 
 
 def model_assets(model):
-    base_url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}/{model['quantization']}"
+    base_url = f"https://huggingface.co/{model['repo']}/resolve/{model['revision']}"
+    if "quantization" in model:
+        base_url += f"/{model['quantization']}"
     for asset in model["files"]:
         yield {**asset, "url": f"{base_url}/{asset['file']}"}
 
 
-def apply_install(home, manifest, *, check, with_dsh=False):
+def apply_install(home, manifest, *, check, with_dsh=False, with_atomic=False, with_image=False):
     runtime = manifest["runtime"]
     model = manifest["model"]
     runtime_dir = home / ".local/opt" / runtime["directory"]
@@ -209,9 +243,24 @@ def apply_install(home, manifest, *, check, with_dsh=False):
     state_dir = home / ".local/state/qwen4-35b"
     dsh_dir = home / ".local/opt/qwen-dsh"
     entries = [
-        (SOURCE / "bin" / name, home / ".local/bin" / name) for name in ("qwen", "qwen-work")
+        (SOURCE / "bin" / name, home / ".local/bin" / name) for name in ("qwen", "qwen-work", "qwen-model")
     ]
     entries.append((SOURCE / "bin/start.command", model_dir / "start.command"))
+    downloads = [(model_dir, model_assets(model))]
+    if with_atomic:
+        atomic = manifest["atomic"]
+        atomic_dir = home / "Models" / atomic["directory"]
+        downloads.append((atomic_dir, model_assets(atomic)))
+        entries.extend([
+            (SOURCE / "bin/start-atomic.command", atomic_dir / "start-full.command"),
+            (SOURCE / "bin/start-atomic-lora.command", atomic_dir / "start-lora.command"),
+        ])
+    if with_image:
+        image = manifest["image"]
+        image_dir = home / "Models" / image["directory"]
+        image_runtime = home / ".local/opt" / image["runtime"]["directory"]
+        downloads.append((image_dir, image["files"]))
+        entries.append((SOURCE / "bin/generate-image.command", image_dir / "generate.command"))
     if with_dsh:
         entries.append((SOURCE / "bin/qwen-dsh", home / ".local/bin/qwen-dsh"))
     for source, destination in entries:
@@ -219,9 +268,12 @@ def apply_install(home, manifest, *, check, with_dsh=False):
 
     if check:
         check_runtime(runtime_dir, runtime["build"])
-        for asset in model_assets(model):
-            verify_file(model_dir / asset["file"], asset)
-            print(f"已验证 {asset['file']}", flush=True)
+        if with_image:
+            check_image_runtime(image_runtime)
+        for directory, assets in downloads:
+            for asset in assets:
+                verify_file(directory / asset["file"], asset)
+                print(f"已验证 {asset['file']}", flush=True)
         if with_dsh:
             check_dsh(manifest["dsh"], dsh_dir)
         print("运行器、模型权重和终端入口均已通过检查。")
@@ -234,13 +286,16 @@ def apply_install(home, manifest, *, check, with_dsh=False):
         except BlockingIOError as error:
             raise RuntimeError("已有一个 Qwen 安装正在进行。") from error
         install_runtime(runtime, runtime_dir, state_dir)
-        for asset in model_assets(model):
-            fetch(asset, model_dir / asset["file"])
+        if with_image:
+            install_image_runtime(image["runtime"], image_runtime, state_dir)
+        for directory, assets in downloads:
+            for asset in assets:
+                fetch(asset, directory / asset["file"])
         if with_dsh:
             install_dsh(manifest["dsh"], dsh_dir, state_dir)
         for source, destination in entries:
             install_entry(source, destination)
-    print("安装完成。在终端输入 qwen，或在项目目录输入 qwen-work。")
+    print("安装完成。输入 qwen-model 选择模型，或者运行 qwen、qwen-work。")
     if with_dsh:
         print('DSH 已安装。在项目目录运行 qwen-dsh "你的任务"。')
     if not shutil.which("qwen"):
@@ -251,6 +306,8 @@ def main():
     parser = argparse.ArgumentParser(description="在 Apple Silicon Mac 上安装 Qwen4 Mac。")
     parser.add_argument("--check", action="store_true", help="只校验当前安装")
     parser.add_argument("--with-dsh", action="store_true", help="安装或校验可选的 DeepSeek Harness 终端入口")
+    parser.add_argument("--with-atomic", action="store_true", help="安装或校验完整 AtomicChat GGUF 和 LoRA")
+    parser.add_argument("--with-image", action="store_true", help="安装或校验 Qwen Image 2.1 及其三个模型组件")
     args = parser.parse_args()
     if sys.version_info < (3, 9):
         parser.error("需要 Python 3.9 或更高版本。")
@@ -258,7 +315,8 @@ def main():
         parser.error("请选择 Apple Silicon Mac 上原生 arm64 的 Python。")
     manifest = json.loads((SOURCE / "assets.json").read_text(encoding="utf-8"))
     try:
-        apply_install(Path.home(), manifest, check=args.check, with_dsh=args.with_dsh)
+        apply_install(Path.home(), manifest, check=args.check, with_dsh=args.with_dsh,
+                      with_atomic=args.with_atomic, with_image=args.with_image)
     except KeyboardInterrupt:
         print("\n安装已暂停。再次运行可继续下载。", file=sys.stderr)
         raise SystemExit(130)
