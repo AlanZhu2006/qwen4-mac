@@ -76,6 +76,20 @@ class InstallerTest(unittest.TestCase):
 
 
 class WorkTest(unittest.TestCase):
+    def test_limits_scale_with_server_context(self):
+        configure = WORK["configure_limits"]
+        names = ("MAX_TOOL_RESULT", "MAX_TOOL_ROUNDS", "MAX_REPLY_TOKENS", "READ_LINES")
+        original = {name: configure.__globals__[name] for name in names}
+        try:
+            configure(8192)
+            self.assertEqual([configure.__globals__[name] for name in names], [1400, 6, 1536, 24])
+            configure(32768)
+            self.assertEqual([configure.__globals__[name] for name in names], [5600, 12, 4096, 96])
+            configure(1048576)
+            self.assertEqual(configure.__globals__["MAX_TOOL_RESULT"], 5600)
+        finally:
+            configure.__globals__.update(original)
+
     def test_project_edits_and_path_boundary(self):
         with tempfile.TemporaryDirectory() as directory:
             parent = Path(directory)

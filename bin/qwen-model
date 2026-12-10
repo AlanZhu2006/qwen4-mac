@@ -64,6 +64,11 @@ TITLES = {
     "image": "Qwen Image 2.1 ChatR",
 }
 STATE = Path.home() / ".local/state/qwen4-35b"
+PROFILE_FILE = Path.home() / ".config/qwen4-mac/profile"
+PROFILES = {
+    "long": "32K 上下文，读取长提示更快",
+    "fast": "16K 上下文，MTP 推测解码，生成约快三成",
+}
 LABEL = "local.qwen4-35b-a3b"
 SERVER = "http://127.0.0.1:8094"
 LOCAL_HTTP = build_opener(ProxyHandler({}))
@@ -178,9 +183,44 @@ def switch(mode):
         raise
 
 
+def current_profile():
+    try:
+        return "fast" if PROFILE_FILE.read_text(encoding="utf-8").strip() == "fast" else "long"
+    except FileNotFoundError:
+        return "long"
+
+
+def write_profile(name):
+    PROFILE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = PROFILE_FILE.with_name(PROFILE_FILE.name + ".tmp")
+    temporary.write_text(name + "\n", encoding="utf-8")
+    temporary.replace(PROFILE_FILE)
+
+
+def set_profile(name):
+    old = current_profile()
+    mode = registered_mode()
+    if old == name:
+        return
+    require_idle(mode)
+    write_profile(name)
+    if not mode:
+        return
+    try:
+        stop()
+        start(mode)
+        wait_ready(mode)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        write_profile(old)
+        if registered_mode() is not None:
+            stop()
+        start(mode)
+        raise
+
+
 def choose_mode():
     current = registered_mode()
-    print(f"当前文字模式 {TITLES.get(current, '未启动')}\n")
+    print(f"当前文字模式 {TITLES.get(current, '未启动')} · 速度配置 {current_profile()}\n")
     choices = tuple(LAUNCHERS)
     for index, mode in enumerate(choices, 1):
         status = "待安装" if missing_files(mode) else "可用"
@@ -215,10 +255,24 @@ def generate(prompt):
 
 def main():
     parser = argparse.ArgumentParser(description="在终端选择这台 Mac 上的 Qwen 模型。")
-    parser.add_argument("mode", choices=("menu", "status", *LAUNCHERS), nargs="?")
+    parser.add_argument("mode", choices=("menu", "status", "profile", *LAUNCHERS), nargs="?")
+    parser.add_argument("profile", choices=tuple(PROFILES), nargs="?", help="profile 命令的目标配置")
     parser.add_argument("-p", "--prompt", help="图像模式的提示词")
     args = parser.parse_args()
     mode = args.mode or ("menu" if sys.stdin.isatty() else "status")
+    if args.profile and mode != "profile":
+        parser.error("配置名只用于 profile 命令。")
+    if mode == "profile":
+        if not args.profile:
+            for name, text in PROFILES.items():
+                print(f"{'*' if name == current_profile() else ' '} {name}  {text}")
+            return
+        STATE.mkdir(parents=True, exist_ok=True)
+        with (STATE / "model-switch.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            set_profile(args.profile)
+        print(f"速度配置为 {args.profile}。{PROFILES[args.profile]}。")
+        return
     if mode == "menu":
         mode = choose_mode()
         if mode is None:
@@ -226,7 +280,7 @@ def main():
     if args.prompt and mode != "image":
         parser.error("--prompt 用于 image 模式。")
     if mode == "status":
-        print(registered_mode() or "Qwen 服务尚未启动。")
+        print(f"{registered_mode() or 'Qwen 服务尚未启动。'} · {current_profile()}")
         return
     STATE.mkdir(parents=True, exist_ok=True)
     with (STATE / "model-switch.lock").open("a") as lock:

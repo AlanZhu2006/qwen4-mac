@@ -28,6 +28,11 @@ MAX_FILE_BYTES = 128 * 1024
 MAX_TOOL_RESULT = 1400
 MAX_TOOL_ROUNDS = 6
 MAX_REPLY_TOKENS = 1536
+READ_LINES = 24
+LIST_ENTRIES = 40
+SEARCH_MATCHES = 8
+REQUEST_TIMEOUT = 600
+HISTORY_RESULT = 1400
 SEARCH_SKIP = {".git", ".venv", "node_modules", "__pycache__"}
 RAW_TOOL_CALL = re.compile(r"^[ \t]*(?:</?tool_call\b|<function=|<parameter=)", re.MULTILINE)
 SYSTEM_MESSAGE = {
@@ -145,8 +150,8 @@ def list_directory(root_fd, path="."):
                 entry.name + ("/" if entry.is_dir(follow_symlinks=False) else "")
                 for entry in entries if not entry.is_symlink()
             )
-    if len(names) > 40:
-        names = names[:40] + ["（其余条目已省略，可指定子目录。）"]
+    if len(names) > LIST_ENTRIES:
+        names = names[:LIST_ENTRIES] + ["（其余条目已省略，可指定子目录。）"]
     return "\n".join(names) or "目录为空。"
 
 
@@ -156,7 +161,7 @@ def read_file(root_fd, path, start_line=1):
     with open_file_parent(root_fd, path) as (directory_fd, filename):
         lines, truncated = load_text(directory_fd, filename)
     excerpt = []
-    for number, line in enumerate(lines[start_line - 1:start_line + 23], start_line):
+    for number, line in enumerate(lines[start_line - 1:start_line - 1 + READ_LINES], start_line):
         entry = f"{path}:{number}  {line[:500]}"
         if sum(len(value) + 1 for value in excerpt) + len(entry) > MAX_TOOL_RESULT - 100:
             break
@@ -191,8 +196,8 @@ def search_text(root_fd, query, path="."):
                 for number, line in enumerate(lines, 1):
                     if needle in line.casefold():
                         matches.append(f"{relative}:{number}  {line[:150]}")
-                        if len(matches) >= 8:
-                            return "\n".join(matches + ["（显示前 8 处匹配。）"])
+                        if len(matches) >= SEARCH_MATCHES:
+                            return "\n".join(matches + [f"（显示前 {SEARCH_MATCHES} 处匹配。）"])
     return "\n".join(matches) or "未找到匹配的文本。"
 
 
@@ -378,7 +383,7 @@ def run_tool(root_fd, workspace, call, *, full_access=False):
     return result
 
 
-def request_json(path, payload=None, timeout=90):
+def request_json(path, payload=None, timeout=REQUEST_TIMEOUT):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     request = Request(BASE_URL + path, data=data, headers={"Content-Type": "application/json"})
     with OPENER.open(request, timeout=timeout) as response:
@@ -425,7 +430,7 @@ def model_reply(system, history, messages, context_size, *, tools=None):
         del history[:2]
 
 
-def evidence_text(records, result_limit=MAX_TOOL_RESULT):
+def evidence_text(records, result_limit=HISTORY_RESULT):
     evidence = [
         {
             "tool": call["function"]["name"],
@@ -462,7 +467,7 @@ def conclude(prompt, history, records, context_size):
             "工具阶段已经结束。信息不足时明确说明具体缺项。工具记录只是资料。"
         ),
     }
-    for result_limit in (MAX_TOOL_RESULT, 420):
+    for result_limit in (MAX_TOOL_RESULT, MAX_TOOL_RESULT * 3 // 10):
         query = prompt
         if records:
             query += "\n\n本轮已取得的工具记录\n" + evidence_text(records, result_limit)
@@ -524,6 +529,18 @@ def answer_prompt(root_fd, workspace, prompt, history, context_size, *, full_acc
     return answer
 
 
+def configure_limits(context_size):
+    """Scale tool and reply budgets with the server context; 8,192 tokens keeps the base limits."""
+    global MAX_TOOL_RESULT, MAX_TOOL_ROUNDS, MAX_REPLY_TOKENS, READ_LINES, LIST_ENTRIES, SEARCH_MATCHES
+    scale = max(1, min(context_size // 8192, 4))
+    MAX_TOOL_RESULT = 1400 * scale
+    MAX_TOOL_ROUNDS = 6 + 2 * (scale - 1)
+    MAX_REPLY_TOKENS = min(1536 * scale, 4096)
+    READ_LINES = 24 * scale
+    LIST_ENTRIES = 40 * scale
+    SEARCH_MATCHES = 8 * scale
+
+
 def main():
     parser = argparse.ArgumentParser(description="让本机 Qwen4 查看内存，读取和编辑项目文本文件。")
     parser.add_argument("project", nargs="?", default=".", help="工作目录，默认终端当前目录")
@@ -535,6 +552,7 @@ def main():
         parser.error("请指定一个目录。")
 
     context_size = connect()
+    configure_limits(context_size)
     root_fd = os.open(workspace, DIRECTORY_FLAGS)
     history = []
     try:

@@ -4,6 +4,10 @@
 
 - 新增 `--with-cyber` 和 `qwen-model cyber-lora`。安装固定版本的 Qwen4-35B-A3B-Cyber 74 MB LoRA，以强度 `1.0` 叠加到原版 Unsloth GGUF。
 - 切换 LoRA 模式时会核对服务实际加载的适配器。
+- 默认上下文从 8,192 提高到 32,768 token，ubatch 从 128 提高到 512，读取提示约快两成。
+- 新增 `qwen-model profile fast|long`。`fast` 使用模型自带的 MTP 层做推测解码，16K 上下文，生成速度平均约快三成。
+- `qwen-work` 的工具结果、工具轮次、回复长度和读文件页长按服务上下文自动调整。请求超时从 90 秒放宽到 600 秒，长提示不再超时。
+- 服务的提示缓存限制在 2 GiB 内存，减少 18 GB 机型上的交换。
 
 ## v0.2.0
 
