@@ -1,0 +1,9 @@
+/dist/
+__pycache__/
+*.py[cod]
+*.gguf
+*.safetensors
+*.part
+*.log
+.env
+.env.*

@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0",
+  "runtime": {
+    "build": "12977",
+    "directory": "llama-b12977",
+    "file": "llama-b12977-bin-macos-arm64.tar.gz",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-macos-arm64.tar.gz",
+    "size": 17066377,
+    "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9"
+  },
+  "model": {
+    "directory": "Qwen4-35B-A3B",
+    "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    "revision": "9bf175881f7277a5721b020e78d42b0983b07cb1",
+    "quantization": "UD-IQ2_XXS",
+    "files": [
+      {
+        "file": "Qwen4-35B-A3B-UD-IQ2_XXS-00001-of-00002.gguf",
+        "size": 11876524128,
+        "sha256": "a3279790ac5ed52479275f9d7877f473f98261620541184d51a46d4414e2cc3b"
+      },
+      {
+        "file": "Qwen4-35B-A3B-UD-IQ2_XXS-00002-of-00002.gguf",
+        "size": 11520258240,
+        "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ]
+  }
+}

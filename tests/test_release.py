@@ -1,0 +1,101 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALL = runpy.run_path(str(ROOT / "install.py"))
+WORK = runpy.run_path(str(ROOT / "bin/qwen-work"))
+
+
+class InstallerTest(unittest.TestCase):
+    def test_verified_partial_is_published_and_reused(self):
+        data = b"test release asset"
+        asset = {"file": "fixture", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "fixture"
+            partial = Path(directory) / "fixture.part"
+            partial.write_bytes(data)
+            INSTALL["fetch"](asset, destination)
+            INSTALL["fetch"](asset, destination)
+            self.assertEqual(destination.read_bytes(), data)
+            self.assertFalse(partial.exists())
+
+    def test_different_launcher_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "qwen"
+            target.write_text("existing command", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                INSTALL["install_entry"](ROOT / "bin/qwen", target)
+            self.assertEqual(target.read_text(encoding="utf-8"), "existing command")
+
+
+class WorkTest(unittest.TestCase):
+    def test_project_edits_and_path_boundary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            project = parent / "project"
+            project.mkdir()
+            outside = parent / "outside.txt"
+            outside.write_text("outside\n", encoding="utf-8")
+            (project / "link.txt").symlink_to(outside)
+            fd = os.open(project, WORK["DIRECTORY_FLAGS"])
+            try:
+                WORK["create_file"](fd, "settings.txt", "mode=old\r\n")
+                WORK["edit_file"](fd, "settings.txt", "mode=old", "mode=new")
+                self.assertEqual((project / "settings.txt").read_bytes(), b"mode=new\r\n")
+                with self.assertRaises(ValueError):
+                    WORK["read_file"](fd, "../outside.txt")
+                with self.assertRaises(OSError):
+                    WORK["edit_file"](fd, "link.txt", "outside", "changed")
+                self.assertEqual(outside.read_text(encoding="utf-8"), "outside\n")
+            finally:
+                os.close(fd)
+
+    def test_repeated_tool_is_summarized_and_evidence_is_retained(self):
+        answer = WORK["answer_prompt"]
+        call = {
+            "id": "first",
+            "type": "function",
+            "function": {"name": "run_command", "arguments": json.dumps({"command": "cat demo.cfg"})},
+        }
+        raw = "<tool_call>\n<function=run_command>\n</function>\n</tool_call>"
+        tool_reply = lambda item: {"message": {"role": "assistant", "tool_calls": [item]}}
+        text_reply = lambda text: {"message": {"role": "assistant", "content": text}}
+        responses = iter([
+            tool_reply(call),
+            tool_reply({**call, "id": "repeat"}),
+            text_reply(raw),
+            text_reply("端口是 2222。"),
+        ])
+        requests = []
+        executed = []
+
+        def request(path, payload):
+            if path.endswith("/input_tokens"):
+                return {"input_tokens": 500}
+            requests.append(payload)
+            return {"choices": [next(responses)]}
+
+        def execute(_fd, _workspace, item, *, full_access=False):
+            executed.append(item["id"])
+            return "DEMO_PORT=2222"
+
+        history = []
+        with patch.dict(answer.__globals__, request_json=request, run_tool=execute):
+            result = answer(None, ROOT, "告诉我测试配置的端口。", history, 8192, full_access=True)
+
+        self.assertEqual(executed, ["first"])
+        self.assertTrue(all("tools" not in request for request in requests[2:]))
+        self.assertIn("2222", result)
+        self.assertNotIn("<tool_call>", result)
+        self.assertIn("DEMO_PORT=2222", history[-1]["content"])
+
+
+if __name__ == "__main__":
+    unittest.main()

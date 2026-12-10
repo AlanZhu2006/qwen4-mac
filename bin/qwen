@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+client="$HOME/.local/opt/llama-b12977/llama-cli"
+launcher="$HOME/Models/Qwen4-35B-A3B/start.command"
+server_url=http://127.0.0.1:8094
+service_label=local.qwen4-35b-a3b
+state_dir="$HOME/.local/state/qwen4-35b"
+
+if [ ! -x "$client" ] || [ ! -x "$launcher" ]; then
+    printf '%s\n' '找不到本机 Qwen4 的运行器或启动文件。' >&2
+    exit 1
+fi
+
+if ! /usr/bin/curl --silent --noproxy 127.0.0.1 --max-time 2 --output /dev/null "$server_url/health" &&
+   ! /bin/launchctl list "$service_label" >/dev/null 2>&1; then
+    mkdir -p "$state_dir"
+    if ! start_error=$(/bin/launchctl submit -l "$service_label" \
+        -o "$state_dir/service.out.log" -e "$state_dir/service.err.log" -- "$launcher" 2>&1) &&
+       ! /bin/launchctl list "$service_label" >/dev/null 2>&1; then
+        printf '%s\n' '无法启动本机 Qwen4。' "$start_error" >&2
+        exit 1
+    fi
+fi
+
+if [ "${1-}" = "--ensure-server" ]; then
+    exit 0
+fi
+
+exec "$client" --server-base "$server_url" "$@"
